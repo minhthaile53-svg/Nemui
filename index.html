@@ -1,0 +1,371 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEMUI - Kho cá nhân</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  background: #101116;
+  color: #fff;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  margin: 12px 0 25px;
+}
+
+h1 {
+  font-size: 30px;
+  letter-spacing: 3px;
+  margin: 0 0 7px;
+}
+
+.sub {
+  color: #888;
+  font-size: 13px;
+}
+
+.search {
+  width: 100%;
+  padding: 15px;
+  border-radius: 12px;
+  border: 1px solid #333;
+  background: #20222a;
+  color: white;
+  font-size: 15px;
+  margin-bottom: 20px;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 15px;
+  color: white;
+  background: #252833;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button.active,
+.add {
+  background: #536fe8;
+}
+
+.add {
+  width: 100%;
+  padding: 15px;
+  margin-bottom: 20px;
+  font-weight: bold;
+}
+
+.stats {
+  display: flex;
+  justify-content: space-between;
+  color: #999;
+  font-size: 12px;
+  margin-bottom: 15px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.item {
+  background: #20222a;
+  border-radius: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.item img,
+.item video {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: #080808;
+  display: block;
+}
+
+.name {
+  font-size: 12px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+
+.delete {
+  width: calc(100% - 20px);
+  margin: 0 10px 10px;
+  padding: 9px;
+  background: #3b252b;
+  color: #ffaaaa;
+}
+
+.empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 55px 10px;
+  color: #888;
+  line-height: 1.8;
+}
+
+input[type=file] {
+  display: none;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>◈ NEMUI</h1>
+  <div class="sub">YOUR PERSONAL COLLECTION</div>
+</header>
+
+<input
+  class="search"
+  id="search"
+  placeholder="⌕ Tìm kiếm ảnh hoặc video..."
+>
+
+<div class="tabs">
+  <button id="photoTab" class="active"
+  onclick="setTab('photo')">Ảnh</button>
+
+  <button id="videoTab"
+  onclick="setTab('video')">Video</button>
+
+  <button id="allTab"
+  onclick="setTab('all')">Tất cả</button>
+</div>
+
+<button class="add" onclick="addFiles()">
+  + THÊM TỆP
+</button>
+
+<input id="picker" type="file"
+accept="image/*,video/*" multiple>
+
+<div class="stats">
+  <span id="count">0 tệp</span>
+  <span>THƯ VIỆN CỦA BẠN</span>
+</div>
+
+<div class="grid" id="gallery"></div>
+
+<script>
+const DB_NAME = "NEMUI_STORAGE";
+const STORE = "files";
+
+let db;
+let currentTab = "photo";
+let urls = [];
+
+const gallery = document.getElementById("gallery");
+const picker = document.getElementById("picker");
+const search = document.getElementById("search");
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      database.createObjectStore(STORE, {
+        keyPath: "id",
+        autoIncrement: true
+      });
+    };
+
+    request.onsuccess = () => {
+      db = request.result;
+      resolve();
+    };
+
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function transaction(mode) {
+  return db.transaction(STORE, mode)
+    .objectStore(STORE);
+}
+
+function getAll() {
+  return new Promise((resolve, reject) => {
+    const request = transaction("readonly").getAll();
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function saveFile(file) {
+  return new Promise((resolve, reject) => {
+    const record = {
+      name: file.name,
+      type: file.type,
+      data: file,
+      created: Date.now()
+    };
+
+    const request = transaction("readwrite").add(record);
+
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function deleteFile(id) {
+  return new Promise((resolve, reject) => {
+    const request = transaction("readwrite").delete(id);
+
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function addFiles() {
+  picker.removeAttribute("accept");
+  picker.click();
+}
+
+picker.onchange = async () => {
+  const selected = Array.from(picker.files);
+
+  try {
+    for (const file of selected) {
+      if (
+        file.type.startsWith("image/") ||
+        file.type.startsWith("video/")
+      ) {
+        await saveFile(file);
+      }
+    }
+
+    await render();
+
+  } catch (error) {
+    alert("Không lưu được tệp. Hãy kiểm tra dung lượng bộ nhớ.");
+  }
+
+  picker.value = "";
+};
+
+function setTab(tab) {
+  currentTab = tab;
+
+  document.getElementById("photoTab")
+    .classList.toggle("active", tab === "photo");
+
+  document.getElementById("videoTab")
+    .classList.toggle("active", tab === "video");
+
+  document.getElementById("allTab")
+    .classList.toggle("active", tab === "all");
+
+  render();
+}
+
+async function removeFile(id) {
+  if (!confirm("Bạn có muốn xóa tệp này khỏi NEMUI?")) {
+    return;
+  }
+
+  await deleteFile(id);
+  render();
+}
+
+async function render() {
+  urls.forEach(url => URL.revokeObjectURL(url));
+  urls = [];
+
+  gallery.innerHTML = "";
+
+  let files = await getAll();
+  const keyword = search.value.toLowerCase();
+
+  files = files.filter(file => {
+    const type = file.type.startsWith("image/")
+      ? "photo" : "video";
+
+    return (
+      (currentTab === "all" || type === currentTab) &&
+      file.name.toLowerCase().includes(keyword)
+    );
+  });
+
+  document.getElementById("count").textContent =
+    files.length + " tệp";
+
+  if (!files.length) {
+    gallery.innerHTML =
+      '<div class="empty">◈<br>Chưa có tệp nào<br>Nhấn THÊM TỆP để bắt đầu</div>';
+    return;
+  }
+
+  files.forEach(file => {
+    const url = URL.createObjectURL(file.data);
+    urls.push(url);
+
+    const card = document.createElement("div");
+    card.className = "item";
+
+    const media = document.createElement(
+      file.type.startsWith("image/") ? "img" : "video"
+    );
+
+    media.src = url;
+
+    if (media.tagName === "VIDEO") {
+      media.controls = true;
+      media.preload = "metadata";
+    }
+
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = file.name;
+
+    const del = document.createElement("button");
+    del.className = "delete";
+    del.textContent = "Xóa khỏi kho";
+    del.onclick = () => removeFile(file.id);
+
+    card.append(media, name, del);
+    gallery.appendChild(card);
+  });
+}
+
+search.addEventListener("input", render);
+
+async function start() {
+  try {
+    await openDB();
+    await render();
+  } catch (error) {
+    gallery.innerHTML =
+      '<div class="empty">Trình duyệt không hỗ trợ hoặc không cho phép lưu dữ liệu.</div>';
+  }
+}
+
+start();
+</script>
+
+</body>
+</html>
